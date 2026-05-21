@@ -1,0 +1,319 @@
+// ============================================
+// CHARIO SAAS - Prisma Schema
+// ============================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---- ENUMS ----
+
+enum UserRole {
+  BUYER
+  SELLER
+  ADMIN
+}
+
+enum ProductType {
+  PDF
+  ZIP
+  MP4
+  MP3
+  DOCX
+  IMAGE
+  OTHER
+}
+
+enum ProductStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  STRIPE
+  PAYPAL
+  WAVE
+  ORANGE_MONEY
+  FREE_MONEY
+}
+
+enum WithdrawalStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+// ---- MODELS ----
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  password      String?
+  role          UserRole  @default(BUYER)
+  twoFAEnabled  Boolean   @default(false)
+  twoFASecret   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  accounts      Account[]
+  sessions      Session[]
+  store         Store?
+  orders        Order[]
+  affiliateLinks AffiliateLink[]
+  affiliateSales AffiliateCommission[] @relation("AffiliateSales")
+  withdrawals   Withdrawal[]
+  emailSubscriptions EmailSubscription[]
+
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+model Store {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  slug        String   @unique
+  name        String
+  bio         String?
+  bannerUrl   String?
+  avatarUrl   String?
+  themeColor  String   @default("#3b82f6")
+  twitter     String?
+  instagram   String?
+  youtube     String?
+  tiktok      String?
+  website     String?
+  isVerified  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  products Product[]
+
+  @@map("stores")
+}
+
+model Product {
+  id              String        @id @default(cuid())
+  storeId         String
+  title           String
+  slug            String        @unique
+  description     String        @db.Text
+  shortDesc       String?
+  price           Float
+  comparePrice    Float?
+  currency        String        @default("XOF")
+  type            ProductType
+  status          ProductStatus @default(DRAFT)
+  isFree          Boolean       @default(false)
+  isPreorder      Boolean       @default(false)
+  fileUrl         String?
+  previewUrl      String?
+  coverUrl        String?
+  downloadLimit   Int?
+  downloadExpiry  Int?          // Hours
+  categories      String[]
+  tags            String[]
+  totalSales      Int           @default(0)
+  totalRevenue    Float         @default(0)
+  viewCount       Int           @default(0)
+  rating          Float         @default(0)
+  reviewCount     Int           @default(0)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  store         Store          @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  orderItems    OrderItem[]
+  reviews       Review[]
+  affiliateLinks AffiliateLink[]
+
+  @@map("products")
+}
+
+model Order {
+  id            String        @id @default(cuid())
+  buyerId       String
+  status        OrderStatus   @default(PENDING)
+  total         Float
+  currency      String        @default("XOF")
+  paymentMethod PaymentMethod
+  paymentRef    String?       @unique
+  affiliateId   String?
+  customerEmail String
+  customerName  String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  buyer      User            @relation(fields: [buyerId], references: [id])
+  items      OrderItem[]
+  commission AffiliateCommission?
+  download   DownloadToken?
+
+  @@map("orders")
+}
+
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  productId String
+  price     Float
+  quantity  Int     @default(1)
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@map("order_items")
+}
+
+model DownloadToken {
+  id         String   @id @default(cuid())
+  orderId    String   @unique
+  token      String   @unique @default(cuid())
+  usedCount  Int      @default(0)
+  maxUses    Int      @default(3)
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("download_tokens")
+}
+
+model AffiliateLink {
+  id         String   @id @default(cuid())
+  userId     String
+  productId  String
+  code       String   @unique
+  commission Float    @default(10) // Percentage
+  clicks     Int      @default(0)
+  sales      Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@map("affiliate_links")
+}
+
+model AffiliateCommission {
+  id         String   @id @default(cuid())
+  orderId    String   @unique
+  affiliateId String
+  amount     Float
+  isPaid     Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  order     Order @relation(fields: [orderId], references: [id])
+  affiliate User  @relation("AffiliateSales", fields: [affiliateId], references: [id])
+
+  @@map("affiliate_commissions")
+}
+
+model Review {
+  id        String   @id @default(cuid())
+  productId String
+  buyerName String
+  rating    Int      // 1-5
+  comment   String?  @db.Text
+  createdAt DateTime @default(now())
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@map("reviews")
+}
+
+model Withdrawal {
+  id            String           @id @default(cuid())
+  userId        String
+  amount        Float
+  currency      String           @default("XOF")
+  method        PaymentMethod
+  accountNumber String
+  accountName   String
+  status        WithdrawalStatus @default(PENDING)
+  processedAt   DateTime?
+  createdAt     DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("withdrawals")
+}
+
+model EmailSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  listName  String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("email_subscriptions")
+}
+
+model Category {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  slug        String   @unique
+  description String?
+  icon        String?
+  createdAt   DateTime @default(now())
+
+  @@map("categories")
+}
